@@ -283,11 +283,9 @@ teardown() {
 # kas_env_prefix -- the "paste this back to reproduce it by hand" log header
 # ---------------------------------------------------------------------------
 
-@test "kas_env_prefix: includes KAS_CONTAINER_ENGINE, KAS_CONTAINER_IMAGE, BB_NUMBER_THREADS and PARALLEL_MAKE" {
-	# These four used to be silently missing from the printed header, so
-	# pasting it back verbatim did not actually reproduce run_kas()'s own
-	# _kas_exec invocation (now kas_invoke_env(), shared with it). Pin all
-	# four so none of them can quietly drop out again.
+@test "kas_env_prefix: includes KAS_CONTAINER_ENGINE, KAS_CONTAINER_IMAGE, and blanks BB_NUMBER_THREADS/PARALLEL_MAKE" {
+	# The printed header must reproduce kas_invoke_env() exactly. The thread
+	# vars are blanked so a stale shell value cannot pin them (#161).
 	set_defaults
 	MACKAS_ROOT="$TESTDIR/root"
 	MACKAS_SHORT_LINK="/nonexistent-short-link-xyzzy"
@@ -296,8 +294,8 @@ teardown() {
 	out="$(kas_env_prefix)"
 	printf '%s\n' "$out" | grep -qF 'KAS_CONTAINER_ENGINE=docker'
 	printf '%s\n' "$out" | grep -qF "KAS_CONTAINER_IMAGE=$KAS_IMAGE"
-	printf '%s\n' "$out" | grep -qF 'BB_NUMBER_THREADS=6'
-	printf '%s\n' "$out" | grep -qF 'PARALLEL_MAKE=-j 6'
+	printf '%s\n' "$out" | grep -qF 'BB_NUMBER_THREADS= PARALLEL_MAKE= '
+	if printf '%s\n' "$out" | grep -qE 'BB_NUMBER_THREADS=[^ ]|PARALLEL_MAKE=[^ ]'; then false; fi
 }
 
 @test "kas_env_prefix: still carries the pre-existing PATH/KAS_WORK_DIR/blanked-dirs/GITCONFIG_FILE fields" {
@@ -567,4 +565,16 @@ pin_sibling() {
 	pin_sibling meta-angstrom "$TESTDIR/oe" https://example.com/meta-angstrom.git/ master
 	got="$(checkout_dir_disambiguation_suffix "$TESTDIR/oe" https://example.com/meta-angstrom wrynose Meta-angstrom-wrynose)"
 	[ "$got" = "-wrynose" ]
+}
+
+@test "kas_invoke_env: a stale BB_NUMBER_THREADS/PARALLEL_MAKE in the shell never reaches kas-container (#161)" {
+	set_defaults
+	MACKAS_ROOT="$TESTDIR/root"
+	MACKAS_SHORT_LINK="/nonexistent-short-link-xyzzy"
+	derive_paths
+	KAS_CONTAINER_REAL="$TESTDIR/fake-kas"
+	printf '#!/bin/sh\necho "BBT=[$BB_NUMBER_THREADS] PM=[$PARALLEL_MAKE]"\n' > "$KAS_CONTAINER_REAL"
+	chmod +x "$KAS_CONTAINER_REAL"
+	out="$(BB_NUMBER_THREADS=18 PARALLEL_MAKE='-j 18' kas_invoke_env "" "$MACKAS_GITCONFIG" build)"
+	[ "$out" = "BBT=[] PM=[]" ]
 }

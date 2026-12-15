@@ -203,7 +203,7 @@ assert_default_volume_names() {
 	MACKAS_ROOT="$ROOT"
 	MACKAS_PROJECT_DIR="meta-ai"
 	derive_paths
-	out="$(kas_env_vars 1)"
+	out="$(kas_env_vars)"
 	printf '%s\n' "$out" | grep -qF "KAS_WORK_DIR=$ROOT/work"
 	# Written the AGENTS.md way, never `grep -qv` for absence (that passes on
 	# any multi-line input): this is true TODAY, because the field is absent

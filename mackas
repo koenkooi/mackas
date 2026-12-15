@@ -3452,7 +3452,7 @@ check_host() {
 
 	if [ "$mem" -lt 8 ]; then
 		ck_warn "host RAM ${mem} GiB is below 8 GiB -- bitbake will thrash" \
-			"reduce MACKAS_MEMORY and BB_NUMBER_THREADS, or build elsewhere"
+			"lower MACKAS_CPUS and MACKAS_MEMORY, or build elsewhere"
 	fi
 
 	local want
@@ -4911,7 +4911,7 @@ setup_shim_and_env() {
 	# the whole point -- our values must not expand, the user's shell variables
 	# must.
 	local q_shim q_work q_work_root q_image q_gitconfig q_kasbin q_runtime_args
-	local q_root q_base q_project q_cpus q_parallel q_scriptdir
+	local q_root q_base q_project q_scriptdir
 	local q_fragrepo q_autofrag q_autoproj q_brew q_projsel
 	q_shim="$(shq "$SHIM_DIR")"
 	q_scriptdir="$(shq "$SCRIPT_DIR")"
@@ -4932,8 +4932,6 @@ setup_shim_and_env() {
 	q_root="$(shq "$MACKAS_ROOT")"
 	q_base="$(shq "$MACKAS_BASE")"
 	q_project="$(shq "$MACKAS_PROJECT")"
-	q_cpus="$(shq "$MACKAS_CPUS")"
-	q_parallel="$(shq "-j $MACKAS_CPUS")"
 	q_fragrepo="$(shq "$MACKAS_KAS_FRAGMENT_REPO")"
 	q_autofrag="$(shq "$MACKAS_KAS_AUTO_FRAGMENT")"
 	q_autoproj="$(shq "$MACKAS_KAS_AUTO_PROJECT")"
@@ -5254,9 +5252,6 @@ kas-container() {
 	# note stays quiet for this call.
 	MACKAS_KAS_FRAGMENT_DONE=1 $q_kasbin "\$@"
 }
-
-export BB_NUMBER_THREADS=$q_cpus
-export PARALLEL_MAKE=$q_parallel
 
 # Convenience
 export MACKAS_ROOT=$q_root
@@ -6204,8 +6199,13 @@ header:
 
 local_conf_header:
   macos-parallelism: |
-    BB_NUMBER_THREADS ?= "$MACKAS_CPUS"
-    PARALLEL_MAKE ?= "-j $MACKAS_CPUS"
+    # Build VM size as bitbake sees it (follows -c/-m). Thread counts stay
+    # at the OE-core defaults. The pressure limit needs MACKAS_GUEST_PSI.
+    MACKAS_VM_CPUS = "\${@oe.utils.cpu_count()}"
+    MACKAS_VM_GIB = "\${@os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**30}"
+    # One do_compile per 3 vCPUs and per 6 GiB, whichever allows fewer
+    do_compile[number_threads] ?= "\${@max(1, min(int(d.getVar("MACKAS_VM_CPUS")) // 3, int(d.getVar("MACKAS_VM_GIB")) // 6))}"
+    BB_PRESSURE_MAX_MEMORY ?= "15000"
   macos-diskmon: |
     # Each of these is a separate, fixed-size ext4 volume, so disk full here
     # means one volume, not the Mac. HALT (not WARN) because bitbake filling a
@@ -7368,9 +7368,8 @@ cmd_project() {
 # smoketest
 # ---------------------------------------------------------------------------
 
-# kas_env_vars WANT_BUILD_VARS -- the VAR=value words kas_invoke_env exports
-# ahead of the real kas-container binary (PATH/engine/work-dir/gitconfig/
-# image, plus BB_NUMBER_THREADS/PARALLEL_MAKE when WANT_BUILD_VARS=1), with
+# kas_env_vars -- the VAR=value words kas_invoke_env exports ahead of the
+# real kas-container binary (PATH/engine/work-dir/gitconfig/image), with
 # no command word or --runtime-args after them. Shared by kas_env_prefix()
 # below (the log-header shape, documentation text rather than a runnable
 # line -- there is no command word between its VARs and --runtime-args) and
@@ -7381,23 +7380,20 @@ cmd_project() {
 # shellcheck disable=SC2016  # literal text: $PATH must appear verbatim in
 # the printed command line, to be expanded by the user's shell, not ours.
 kas_env_vars() {
-	local want_build_vars="$1"
-	printf 'PATH=%s:%s:$PATH KAS_CONTAINER_ENGINE=%s KAS_WORK_DIR=%s KAS_BUILD_DIR= DL_DIR= SSTATE_DIR= GITCONFIG_FILE=%s KAS_CONTAINER_IMAGE=%s' \
+	printf 'PATH=%s:%s:$PATH KAS_CONTAINER_ENGINE=%s KAS_WORK_DIR=%s KAS_BUILD_DIR= DL_DIR= SSTATE_DIR= BB_NUMBER_THREADS= PARALLEL_MAKE= GITCONFIG_FILE=%s KAS_CONTAINER_IMAGE=%s' \
 		"$SHIM_DIR" "$BREW_BIN" "$MACKAS_KAS_ENGINE" "$MACKAS_WORK" "${GITCONFIG_FILE:-$MACKAS_GITCONFIG}" "$KAS_IMAGE"
-	[ "$want_build_vars" = "1" ] && printf ' BB_NUMBER_THREADS=%s PARALLEL_MAKE=%s' "$MACKAS_CPUS" "-j $MACKAS_CPUS"
 }
 
 kas_env_prefix() {
 	# Emitted for the log header so a failure is reproducible by hand. Must
 	# mirror run_kas()'s own _kas_exec invocation (via kas_invoke_env(),
 	# below) variable for variable -- it used to omit KAS_CONTAINER_ENGINE,
-	# KAS_CONTAINER_IMAGE, BB_NUMBER_THREADS and PARALLEL_MAKE, so pasting the
-	# printed header back verbatim did not actually reproduce a real build.
-	# Always the build-vars shape: every caller here is a real build/shell rung.
-	printf '%s --runtime-args %s' "$(kas_env_vars 1)" "$(printf '%q' "$(kas_runtime_args)")"
+	# KAS_CONTAINER_IMAGE, so pasting the printed header back verbatim did not
+	# actually reproduce a real build.
+	printf '%s --runtime-args %s' "$(kas_env_vars)" "$(printf '%q' "$(kas_runtime_args)")"
 }
 
-# kas_invoke_env RT_ARGS GITCONFIG WANT_BUILD_VARS CMD... -- exec
+# kas_invoke_env RT_ARGS GITCONFIG CMD... -- exec
 # KAS_CONTAINER_REAL with the invocation environment every direct
 # kas-container call site in this file needs (PATH prepended with the shim
 # dir, the container engine/image, KAS_WORK_DIR, GITCONFIG_FILE, and
@@ -7408,19 +7404,17 @@ kas_env_prefix() {
 # _kas_exec, kas_shell_ro(), cmd_lock(), cmd_dump()); now the one place that
 # shape lives, so it cannot drift between them.
 #
-# WANT_BUILD_VARS (0/1) gates BB_NUMBER_THREADS/PARALLEL_MAKE: run_kas() and
-# kas_shell_ro() set them (a real build/shell needs bitbake's own parallelism
-# told what MACKAS_CPUS is), cmd_lock()/cmd_dump() never did and still don't
-# -- neither runs bitbake, so there is nothing for either variable to tune.
-# Left unset rather than exported empty in that case, matching the pre-refactor
-# behaviour exactly: an unset BB_NUMBER_THREADS/PARALLEL_MAKE lets kas-container
-# fall back to its own default, which an explicit empty value would not.
+# BB_NUMBER_THREADS/PARALLEL_MAKE are blanked too (#161): kas-container
+# forwards only non-empty ones, so bitbake falls back to OE-core's
+# cpu_count() defaults, which inside the VM equal -c. A value left in the
+# caller's shell (an env.sh sourced before #161) would otherwise pin a stale
+# count and beat any project kas file's ?=.
 #
 # The caller is responsible for `cd`-ing into MACKAS_PROJECT first (some
 # callers need to do that inside their own subshell, before rt_args/gitconfig
 # are even computed) and for capturing/propagating the exit status.
 kas_invoke_env() {
-	local rt_args="$1" gitconfig="$2" want_build_vars="$3"; shift 3
+	local rt_args="$1" gitconfig="$2"; shift 2
 	# Always empty this slice, so a no-op -- slice M6-6 gives MACKAS_REPO_REF_DIR
 	# a value once a project is selected, and wires the matching
 	# KAS_REPO_REF_DIR= export into both branches below. Ensuring the directory
@@ -7428,29 +7422,17 @@ kas_invoke_env() {
 	# function serves (run_kas, kas_shell_ro, cmd_lock, cmd_dump), the same
 	# reason this function exists at all.
 	[ -n "$MACKAS_REPO_REF_DIR" ] && mkdir -p "$MACKAS_REPO_REF_DIR"
-	if [ "$want_build_vars" = "1" ]; then
-		PATH="$SHIM_DIR:$BREW_BIN:$PATH" \
-		KAS_CONTAINER_ENGINE="$MACKAS_KAS_ENGINE" \
-		KAS_WORK_DIR="$MACKAS_WORK" \
-		KAS_BUILD_DIR='' \
-		DL_DIR='' \
-		SSTATE_DIR='' \
-		GITCONFIG_FILE="$gitconfig" \
-		KAS_CONTAINER_IMAGE="$KAS_IMAGE" \
-		BB_NUMBER_THREADS="$MACKAS_CPUS" \
-		PARALLEL_MAKE="-j $MACKAS_CPUS" \
-		"$KAS_CONTAINER_REAL" --runtime-args "$rt_args" "$@"
-	else
-		PATH="$SHIM_DIR:$BREW_BIN:$PATH" \
-		KAS_CONTAINER_ENGINE="$MACKAS_KAS_ENGINE" \
-		KAS_WORK_DIR="$MACKAS_WORK" \
-		KAS_BUILD_DIR='' \
-		DL_DIR='' \
-		SSTATE_DIR='' \
-		GITCONFIG_FILE="$gitconfig" \
-		KAS_CONTAINER_IMAGE="$KAS_IMAGE" \
-		"$KAS_CONTAINER_REAL" --runtime-args "$rt_args" "$@"
-	fi
+	PATH="$SHIM_DIR:$BREW_BIN:$PATH" \
+	KAS_CONTAINER_ENGINE="$MACKAS_KAS_ENGINE" \
+	KAS_WORK_DIR="$MACKAS_WORK" \
+	KAS_BUILD_DIR='' \
+	DL_DIR='' \
+	SSTATE_DIR='' \
+	BB_NUMBER_THREADS='' \
+	PARALLEL_MAKE='' \
+	GITCONFIG_FILE="$gitconfig" \
+	KAS_CONTAINER_IMAGE="$KAS_IMAGE" \
+	"$KAS_CONTAINER_REAL" --runtime-args "$rt_args" "$@"
 }
 
 # auto_fstrim <before|after> [<log>] -- reclaim the three sparse volume images
@@ -7626,10 +7608,8 @@ run_kas() {
 		cd "$MACKAS_PROJECT" || return 1
 		# The invocation environment (KAS_BUILD_DIR/DL_DIR/SSTATE_DIR set EMPTY
 		# rather than unset among it -- see kas_invoke_env()'s own comment) is
-		# shared with kas_shell_ro()/cmd_lock()/cmd_dump() via kas_invoke_env();
-		# "1" here asks for BB_NUMBER_THREADS/PARALLEL_MAKE too, same as
-		# kas_shell_ro() -- a real build/shell needs bitbake told MACKAS_CPUS.
-		kas_invoke_env "$rt_args" "$gitconfig" 1 "$@"
+		# shared with kas_shell_ro()/cmd_lock()/cmd_dump() via kas_invoke_env().
+		kas_invoke_env "$rt_args" "$gitconfig" "$@"
 	}
 
 	# Reclaim the images before the run (they may have ratcheted up last time)
@@ -7788,7 +7768,7 @@ kas_shell_ro() {
 
 	(
 		cd "$MACKAS_PROJECT" 2>/dev/null || exit 1
-		kas_invoke_env "$rt_args" "$gitconfig" 1 shell $kflag "$KAS_FILES_ARG" -c "$cmdstring"
+		kas_invoke_env "$rt_args" "$gitconfig" shell $kflag "$KAS_FILES_ARG" -c "$cmdstring"
 	)
 }
 
@@ -8446,7 +8426,7 @@ cmd_lock() {
 		info "${C_BLD}mackas lock${C_RST} -- would run:"
 		printf '%s+ (cd %s && %s %s --runtime-args %s %s)%s\n' \
 			"$C_DIM" "$(printf '%q' "$MACKAS_PROJECT")" \
-			"$(kas_env_vars 0)" "$(printf '%q' "$KAS_CONTAINER_REAL")" \
+			"$(kas_env_vars)" "$(printf '%q' "$KAS_CONTAINER_REAL")" \
 			"$(printf '%q' "$rt_args")" "$(quote_cmd lock "$KAS_FILES_ARG")" "$C_RST"
 		return 0
 	fi
@@ -8454,7 +8434,7 @@ cmd_lock() {
 	local rc=0
 	(
 		cd "$MACKAS_PROJECT" 2>/dev/null || exit 1
-		kas_invoke_env "$rt_args" "$gitconfig" 0 lock "$KAS_FILES_ARG"
+		kas_invoke_env "$rt_args" "$gitconfig" lock "$KAS_FILES_ARG"
 	) || rc=$?
 	[ "$rc" -eq 0 ] || die "kas lock failed (rc=$rc)" "$SCRIPT_CMD shell to investigate"
 	did "kas lock finished -- see its own output above for the lockfile's path"
@@ -8510,7 +8490,7 @@ cmd_dump() {
 		info "${C_BLD}mackas dump${C_RST} -- would run:"
 		printf '%s+ (cd %s && %s %s --runtime-args %s %s)%s\n' \
 			"$C_DIM" "$(printf '%q' "$MACKAS_PROJECT")" \
-			"$(kas_env_vars 0)" "$(printf '%q' "$KAS_CONTAINER_REAL")" \
+			"$(kas_env_vars)" "$(printf '%q' "$KAS_CONTAINER_REAL")" \
 			"$(printf '%q' "$rt_args")" \
 			"$(quote_cmd dump --skip repos_checkout --skip repos_apply_patches \
 				--resolve-env --resolve-local --resolve-refs "$KAS_FILES_ARG")" "$C_RST"
@@ -8522,7 +8502,7 @@ cmd_dump() {
 	local rc=0
 	(
 		cd "$MACKAS_PROJECT" 2>/dev/null || exit 1
-		kas_invoke_env "$rt_args" "$gitconfig" 0 dump --skip repos_checkout --skip repos_apply_patches \
+		kas_invoke_env "$rt_args" "$gitconfig" dump --skip repos_checkout --skip repos_apply_patches \
 			--resolve-env --resolve-local --resolve-refs "$KAS_FILES_ARG"
 	) > "$out" || rc=$?
 	if [ "$rc" -ne 0 ]; then

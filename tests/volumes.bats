@@ -840,11 +840,10 @@ write_env_sh() {
 	grep -qF "export PATH='$SHIM_DIR':'$BREW_BIN':'$SCRIPT_DIR':\"\$PATH\"" "$MACKAS_ENV_SH"
 }
 
-@test "env.sh: still sets KAS_CONTAINER_ENGINE, BB_NUMBER_THREADS and PARALLEL_MAKE" {
+@test "env.sh: sets KAS_CONTAINER_ENGINE, never BB_NUMBER_THREADS or PARALLEL_MAKE (#161)" {
 	write_env_sh
 	grep -qE '^export KAS_CONTAINER_ENGINE=docker$' "$MACKAS_ENV_SH"
-	grep -qF "export BB_NUMBER_THREADS='6'" "$MACKAS_ENV_SH"
-	grep -qF "export PARALLEL_MAKE='-j 6'" "$MACKAS_ENV_SH"
+	if grep -qE 'BB_NUMBER_THREADS|PARALLEL_MAKE' "$MACKAS_ENV_SH"; then false; fi
 }
 
 @test "env.sh: exports the frozen runtime args and a kas-container function that delegates to the wrapper" {
@@ -1775,6 +1774,17 @@ write_gitconfig() {
 	if [ -n "${TMPDIR:-}" ]; then
 		! printf '%s\n' "$halt_lines" | grep -qF "$TMPDIR"
 	fi
+}
+
+@test "fragment: compile cap and memory pressure, derived in the VM, no fixed thread counts (#161)" {
+	MACKAS_CPUS=6
+	setup_kas_fragment >/dev/null
+	out="$(cat "$MACKAS_KAS_FRAGMENT_SRC")"
+	printf '%s\n' "$out" | grep -qxF '    MACKAS_VM_CPUS = "${@oe.utils.cpu_count()}"'
+	printf '%s\n' "$out" | grep -qxF '    MACKAS_VM_GIB = "${@os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 2**30}"'
+	printf '%s\n' "$out" | grep -qxF '    do_compile[number_threads] ?= "${@max(1, min(int(d.getVar("MACKAS_VM_CPUS")) // 3, int(d.getVar("MACKAS_VM_GIB")) // 6))}"'
+	printf '%s\n' "$out" | grep -qxF '    BB_PRESSURE_MAX_MEMORY ?= "15000"'
+	if printf '%s\n' "$out" | grep -qE '^ *(BB_NUMBER_THREADS|PARALLEL_MAKE) *[?:]?='; then false; fi
 }
 
 @test "fragment: sets BB_HASHSERVE_DB_DIR to the shared sstate volume, not the per-build TMPDIR" {

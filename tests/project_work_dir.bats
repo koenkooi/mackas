@@ -278,7 +278,7 @@ teardown() {
 	(
 		KAS_CONTAINER_REAL="$TESTDIR/fake-real"
 		MACKAS_REPO_REF_DIR="$rr"
-		kas_invoke_env "" "$MACKAS_GITCONFIG" 0 --version
+		kas_invoke_env "" "$MACKAS_GITCONFIG" --version
 	)
 	[ -d "$rr" ]
 }
@@ -292,6 +292,6 @@ teardown() {
 	(
 		KAS_CONTAINER_REAL="$TESTDIR/fake-real"
 		MACKAS_REPO_REF_DIR=""
-		kas_invoke_env "" "$MACKAS_GITCONFIG" 0 --version
+		kas_invoke_env "" "$MACKAS_GITCONFIG" --version
 	)
 }

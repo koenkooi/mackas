@@ -72,7 +72,7 @@ frag() {
 	! printf '%s\n' "$out" | grep -q "SSTATE_MIRRORS"
 	! printf '%s\n' "$out" | grep -q "SOURCE_MIRROR_URL"
 	# The parallelism stanza must still be there.
-	printf '%s\n' "$out" | grep -q "BB_NUMBER_THREADS"
+	printf '%s\n' "$out" | grep -qF "do_compile[number_threads]"
 }
 
 # ---------------------------------------------------------------------------

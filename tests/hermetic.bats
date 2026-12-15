@@ -116,7 +116,7 @@ plant_poison() {
 			MACKAS_SHORT_LINK="/nonexistent-short-link-xyzzy"
 			derive_paths
 			KAS_CONTAINER_REAL="$TESTDIR/kas-container.real"
-			kas_invoke_env "" "$MACKAS_GITCONFIG" 0 --version
+			kas_invoke_env "" "$MACKAS_GITCONFIG" --version
 		)
 		cat "$resolved"
 	}
