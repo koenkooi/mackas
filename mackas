@@ -6394,6 +6394,19 @@ volume_already_provisioned() {
 	container_running && volume_exists "$1"
 }
 
+# start_runtime_for_prompts -- start a stopped daemon before setup's size
+# prompts, so volume_already_provisioned() sees existing volumes after a
+# reboot (#163). setup_runtime() would start it a few steps later anyway.
+# Not under --dry-run, and never fatal: on failure the prompts just ask.
+start_runtime_for_prompts() {
+	[ "$DRY_RUN" -eq 1 ] && return 0
+	command -v container >/dev/null 2>&1 || return 0
+	container_running && return 0
+	container system start >/dev/null 2>&1 || return 0
+	container_running && info "      started container system to check for existing volumes"
+	return 0
+}
+
 # skipped_size_prompt_note LABEL VOLUME SETTING -- the line printed in place
 # of a size prompt for a volume that already exists. Distinguishes the two
 # real reasons that happens, because they read very differently to a user:
@@ -6444,6 +6457,7 @@ prompt_setup_settings() {
 		[ -n "$reply" ] && MACKAS_ROOT="$reply"
 	fi
 
+	start_runtime_for_prompts
 	if volume_already_provisioned "$MACKAS_VOL_TMP"; then
 		skipped_size_prompt_note "TMPDIR" "$MACKAS_VOL_TMP" MACKAS_VOLUME_NAME
 	elif ! setting_is_explicit MACKAS_VOLUME_SIZE_TMP; then
