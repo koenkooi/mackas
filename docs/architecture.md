@@ -407,14 +407,19 @@ under `mackas-uibridge/`:
   generated JSON document, no auth/TLS — a read-only, single-build status feed
   published only for one container's lifetime. It binds `0.0.0.0`, not
   `127.0.0.1`, because that loopback is the container's, not the Mac's.
-- **`bitbake`** is a wrapper mounted **over** the checked-out project's own
-  `bin/bitbake` for one container's lifetime, then it calls the real
-  `bitbake_main()` with `bb.ui.mackasjson` made importable and selected via
-  `BITBAKE_UI`. It has to be a *file overlay*, not a `PATH` prepend: OE-core's
-  `oe-buildenv-internal` re-prepends the real bitbake's own `bin/` onto `PATH`
-  last, so a `PATH`-shadow would always lose. This is the same per-container
-  mount-substitution technique kas-container itself uses for its `.git` overlay
-  — the real checkout on disk is never modified.
+- **`bitbake`** is a shim mounted at OE-core's untracked `scripts/bitbake` for
+  one container's lifetime. `oe-buildenv-internal` puts `$OEROOT/scripts`
+  ahead of bitbake's own `bin/` on `PATH`, so every `bitbake` in the container
+  runs the shim: a kas build, a `kas-container shell`, or one typed in that
+  shell. The shim makes `bb.ui.mackasjson` importable, defaults `BITBAKE_UI`
+  to it, and runs the real `bin/bitbake` in-process. A plain `PATH` prepend
+  would lose (`oe-buildenv-internal` re-prepends its own paths), and a mount
+  over the tracked `bin/bitbake` makes kas see the repo as dirty and skip its
+  checkout and patches (#156). Apple `container` leaves an empty
+  `scripts/bitbake` on the host as the mount point. OE-core's `.gitignore`
+  ignores it, but kas's `find_program()` would still pick it over the real
+  bitbake, so `kas_runtime_args()` removes it before any run without the
+  mount.
 
 Two behaviors of `mackasjson.py` matter enough to call out here; see
 [monitor-app.md](monitor-app.md) for the full mechanism and reasoning behind

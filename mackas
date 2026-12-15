@@ -2717,6 +2717,31 @@ _port_is_listening() {
 	return 0
 }
 
+# oe_core_dir -- the OE-core checkout under MACKAS_WORK, found by its
+# oe-init-build-env whatever kas named it. Fails when there is none yet.
+oe_core_dir() {
+	local init
+	[ -d "$MACKAS_WORK" ] || return 1
+	init="$(find "$MACKAS_WORK" -maxdepth 2 -type f -name oe-init-build-env 2>/dev/null | head -1)"
+	[ -n "$init" ] && [ -d "${init%/oe-init-build-env}/scripts" ] || return 1
+	printf '%s\n' "${init%/oe-init-build-env}"
+}
+
+# clear_bitbake_placeholder -- remove the empty scripts/bitbake that Apple
+# container leaves on the host as the mount point of the monitor's shim.
+# Without the mount it shadows the real bitbake: kas's find_program() takes
+# the first file named bitbake on PATH without checking it is executable,
+# and `kas build` then fails with EACCES. Only an empty, untracked regular
+# file is removed.
+clear_bitbake_placeholder() {
+	local oeroot f
+	oeroot="$(oe_core_dir)" || return 0
+	f="$oeroot/scripts/bitbake"
+	[ -f "$f" ] && [ ! -L "$f" ] && [ ! -s "$f" ] || return 0
+	git -C "$oeroot" ls-files --error-unmatch scripts/bitbake >/dev/null 2>&1 && return 0
+	rm -f -- "$f"
+}
+
 # monitor_runtime_args -- the extra --runtime-args tokens that activate the
 # bitbake progress bridge (TODO.md item 22) when MACKAS_MONITOR=1. Prints
 # nothing (best-effort, never fatal -- MACKAS_MONITOR is opt-in extra
@@ -2726,12 +2751,14 @@ _port_is_listening() {
 # kas_runtime_args's own comment), so a spacey path would silently corrupt
 # every OTHER token in the string, not just this one.
 #
-# Finds the real bitbake to mount over from the HOST side: the checkout is a
-# plain bind-mount under MACKAS_WORK, not inside an ext4 volume, so a host
-# `find` sees it directly, and does not depend on a specific checkout
-# directory NAME (kas lets a project's kas.yml name it anything).
+# Mounts the bitbake shim at OE-core's untracked scripts/bitbake, which
+# oe-buildenv-internal puts ahead of bitbake's own bin/ on PATH, so every
+# bitbake in the container gets the bridge, including one typed in a
+# kas-container shell. Never over a tracked file: kas would see the repo as
+# dirty and skip its checkout and patches (#156). OE-core is found from the
+# host side by its oe-init-build-env, whatever kas named the checkout.
 monitor_runtime_args() {
-	local real_bitbake rel
+	local oeroot rel
 
 	case "$SCRIPT_DIR" in
 		*' '*)
@@ -2744,19 +2771,18 @@ monitor_runtime_args() {
 		warn "MACKAS_MONITOR=1 but $MACKAS_WORK does not exist yet -- skipping the progress bridge this run ($SCRIPT_CMD setup)"
 		return
 	fi
-	real_bitbake="$(find "$MACKAS_WORK" -maxdepth 3 -type f -path '*/bin/bitbake' 2>/dev/null | head -1)"
-	[ -n "$real_bitbake" ] || {
-		warn "MACKAS_MONITOR=1 but no bitbake checkout found yet under $MACKAS_WORK -- skipping the progress bridge this run"
+	oeroot="$(oe_core_dir)" || {
+		warn "MACKAS_MONITOR=1 but no OE-core checkout found yet under $MACKAS_WORK -- skipping the progress bridge this run"
 		return
 	}
-	case "$real_bitbake" in
+	case "$oeroot" in
 		*' '*)
-			warn "MACKAS_MONITOR=1 but the bitbake checkout's path has a space in it -- skipping the progress bridge this run"
+			warn "MACKAS_MONITOR=1 but the OE-core checkout's path has a space in it -- skipping the progress bridge this run"
 			return
 			;;
 	esac
 
-	rel="${real_bitbake#"$MACKAS_WORK"/}"
+	rel="${oeroot#"$MACKAS_WORK"/}/scripts/bitbake"
 	# Both mounted as INDIVIDUAL files, never one whole-directory mount plus
 	# a second mount targeting a file inside that same directory -- verified
 	# live: Apple's container silently fails the FIRST mount whenever a
@@ -2821,7 +2847,11 @@ kas_runtime_args() {
 		rt_str="$rt_str -v $MACKAS_DL_MIRROR_PATH:/downloads-mirror:ro"
 	fi
 
-	[ "$MACKAS_MONITOR" = "1" ] && rt_str="$rt_str $(monitor_runtime_args)"
+	if [ "$MACKAS_MONITOR" = "1" ]; then
+		rt_str="$rt_str $(monitor_runtime_args)"
+	else
+		clear_bitbake_placeholder
+	fi
 
 	printf '%s' "$rt_str"
 }

@@ -333,15 +333,15 @@ mackas monitor
 ```
 
 Off by default (`MACKAS_MONITOR=0`), and it should stay that way. It mounts two
-files over the checkout's own `bin/bitbake`, makes bitbake load a mackas module
-as its UI, runs a background HTTP thread inside the build, and publishes an
+files into the container (the bridge module, and a `bitbake` shim at OE-core's
+untracked `scripts/bitbake`), makes every bitbake load a mackas module as its UI, runs a background HTTP thread inside the build, and publishes an
 unauthenticated port. Each of those is defensible on its own — together they
 are not something to impose on a build that did not ask. See
 [security.md](security.md): do not enable it where the published port is
 reachable by anything you do not trust.
 
 It is also **best-effort**: `monitor_runtime_args()` adds nothing when the work
-directory does not exist yet, when there is no bitbake checkout yet, or when a
+directory does not exist yet, when there is no OE-core checkout yet, or when a
 path involved contains a space (which would corrupt the whitespace-split
 `--runtime-args` string). So `MACKAS_MONITOR=1` does not guarantee a listening
 port, and an app must render a port that never appears as "not connected",

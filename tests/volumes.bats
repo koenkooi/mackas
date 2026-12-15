@@ -225,12 +225,12 @@ teardown() {
 
 # ---------------------------------------------------------------------------
 # MACKAS_MONITOR -- the bitbake progress bridge (TODO.md item 22). OFF by
-# default; when on, mounts mackasjson.py and the wrapper file (each as its
+# default; when on, mounts mackasjson.py and the bitbake shim (each as its
 # OWN individual -v mount, never one whole-directory mount alongside a
 # second mount targeting a file inside that same directory -- confirmed
 # live that Apple's container silently drops the first mount when two -v
-# HOST source paths overlap that way) over the real bitbake checkout's own
-# bin/bitbake, discovered from the host side.
+# HOST source paths overlap that way). The shim goes to OE-core's untracked
+# scripts/bitbake, never over a tracked file (#156).
 # ---------------------------------------------------------------------------
 
 @test "runtime-args: MACKAS_MONITOR=0 (the default) adds nothing" {
@@ -239,13 +239,13 @@ teardown() {
 	! printf '%s\n' "$args" | grep -qE -- '(^| )-p '
 }
 
-@test "runtime-args: MACKAS_MONITOR=1 mounts the bridge over a real bitbake checkout" {
+@test "runtime-args: MACKAS_MONITOR=1 mounts the shim at OE-core's scripts/bitbake" {
 	MACKAS_MONITOR=1
-	mkdir -p "$MACKAS_WORK/bitbake/bin"
-	touch "$MACKAS_WORK/bitbake/bin/bitbake"
+	mkdir -p "$MACKAS_WORK/openembedded-core/scripts"
+	touch "$MACKAS_WORK/openembedded-core/oe-init-build-env"
 	args="$(kas_runtime_args)"
 	printf '%s\n' "$args" | grep -qF -- "-v $REPO_ROOT/mackas-uibridge/mackasjson.py:/mackas-uibridge/mackasjson.py:ro"
-	printf '%s\n' "$args" | grep -qF -- "-v $REPO_ROOT/mackas-uibridge/bitbake:/work/bitbake/bin/bitbake:ro"
+	printf '%s\n' "$args" | grep -qF -- "-v $REPO_ROOT/mackas-uibridge/bitbake:/work/openembedded-core/scripts/bitbake:ro"
 	printf '%s\n' "$args" | grep -qF -- "-p 8801:8801"
 	printf '%s\n' "$args" | grep -qF -- "-e MACKAS_MONITOR_PORT=8801"
 }
@@ -260,8 +260,8 @@ teardown() {
 	# vanish; nothing said so). mackasjson.py must be mounted as its own
 	# individual file, matching the bitbake wrapper's own mount shape.
 	MACKAS_MONITOR=1
-	mkdir -p "$MACKAS_WORK/bitbake/bin"
-	touch "$MACKAS_WORK/bitbake/bin/bitbake"
+	mkdir -p "$MACKAS_WORK/openembedded-core/scripts"
+	touch "$MACKAS_WORK/openembedded-core/oe-init-build-env"
 	args="$(kas_runtime_args)"
 	! printf '%s\n' "$args" | grep -qE -- "-v [^ ]*mackas-uibridge:/mackas-uibridge:ro"
 }
@@ -269,8 +269,8 @@ teardown() {
 @test "runtime-args: MACKAS_MONITOR=1 honours a custom MACKAS_MONITOR_PORT" {
 	MACKAS_MONITOR=1
 	MACKAS_MONITOR_PORT=9100
-	mkdir -p "$MACKAS_WORK/bitbake/bin"
-	touch "$MACKAS_WORK/bitbake/bin/bitbake"
+	mkdir -p "$MACKAS_WORK/openembedded-core/scripts"
+	touch "$MACKAS_WORK/openembedded-core/oe-init-build-env"
 	args="$(kas_runtime_args)"
 	printf '%s\n' "$args" | grep -qF -- "-p 9100:9100"
 	printf '%s\n' "$args" | grep -qF -- "-e MACKAS_MONITOR_PORT=9100"
@@ -280,8 +280,8 @@ teardown() {
 @test "runtime-args: MACKAS_MONITOR=1 passes the selected project and discovery labels" {
 	MACKAS_MONITOR=1
 	PROJECT_SELECTED="meta-ai"
-	mkdir -p "$MACKAS_WORK/bitbake/bin"
-	touch "$MACKAS_WORK/bitbake/bin/bitbake"
+	mkdir -p "$MACKAS_WORK/openembedded-core/scripts"
+	touch "$MACKAS_WORK/openembedded-core/oe-init-build-env"
 	args="$(kas_runtime_args)"
 	printf '%s\n' "$args" | grep -qF -- "-e MACKAS_PROJECT=meta-ai"
 	printf '%s\n' "$args" | grep -qF -- "-l mackas.monitor.bridge=1"
@@ -291,8 +291,8 @@ teardown() {
 @test "runtime-args: MACKAS_MONITOR=1 with no project selected passes an empty MACKAS_PROJECT" {
 	MACKAS_MONITOR=1
 	PROJECT_SELECTED=""
-	mkdir -p "$MACKAS_WORK/bitbake/bin"
-	touch "$MACKAS_WORK/bitbake/bin/bitbake"
+	mkdir -p "$MACKAS_WORK/openembedded-core/scripts"
+	touch "$MACKAS_WORK/openembedded-core/oe-init-build-env"
 	args="$(kas_runtime_args)"
 	# Present, just empty -- never omitted (mackasjson.py relies on that).
 	printf '%s\n' "$args" | grep -qF -- "-e MACKAS_PROJECT="
@@ -469,17 +469,75 @@ JSON
 	printf '%s\n' "$out" | grep -qi "not reachable"
 }
 
-@test "runtime-args: MACKAS_MONITOR=1 finds bitbake regardless of the checkout's directory name" {
+@test "runtime-args: MACKAS_MONITOR=1 finds OE-core regardless of the checkout's directory name" {
 	# kas lets a project's kas.yml name the checkout anything; discovery must
-	# not assume the literal name 'bitbake'.
+	# not assume a literal name.
 	MACKAS_MONITOR=1
-	mkdir -p "$MACKAS_WORK/some-custom-name/bin"
-	touch "$MACKAS_WORK/some-custom-name/bin/bitbake"
+	mkdir -p "$MACKAS_WORK/some-custom-name/scripts"
+	touch "$MACKAS_WORK/some-custom-name/oe-init-build-env"
 	args="$(kas_runtime_args)"
-	printf '%s\n' "$args" | grep -qF -- "-v $REPO_ROOT/mackas-uibridge/bitbake:/work/some-custom-name/bin/bitbake:ro"
+	printf '%s\n' "$args" | grep -qF -- "-v $REPO_ROOT/mackas-uibridge/bitbake:/work/some-custom-name/scripts/bitbake:ro"
 }
 
-@test "runtime-args: MACKAS_MONITOR=1 with no bitbake checkout yet warns and skips (not silent)" {
+@test "runtime-args: MACKAS_MONITOR=1 never mounts over a tracked bin/bitbake (#156)" {
+	# A mount over a tracked file makes kas see the repo as dirty and skip its
+	# checkout and patches.
+	MACKAS_MONITOR=1
+	mkdir -p "$MACKAS_WORK/openembedded-core/scripts" "$MACKAS_WORK/bitbake/bin"
+	touch "$MACKAS_WORK/openembedded-core/oe-init-build-env" "$MACKAS_WORK/bitbake/bin/bitbake"
+	args="$(kas_runtime_args)"
+	printf '%s\n' "$args" | grep -qF -- "/work/openembedded-core/scripts/bitbake:ro"
+	! printf '%s\n' "$args" | grep -qF -- "bin/bitbake"
+}
+
+@test "runtime-args: without the monitor, an empty untracked scripts/bitbake placeholder is removed" {
+	# Apple container leaves this as the shim's mount point. Without the mount,
+	# kas's find_program() picks it over the real bitbake and fails (EACCES).
+	mkdir -p "$MACKAS_WORK/openembedded-core/scripts"
+	touch "$MACKAS_WORK/openembedded-core/oe-init-build-env"
+	git -C "$MACKAS_WORK/openembedded-core" init -q
+	: > "$MACKAS_WORK/openembedded-core/scripts/bitbake"
+	kas_runtime_args >/dev/null
+	[ ! -e "$MACKAS_WORK/openembedded-core/scripts/bitbake" ]
+}
+
+@test "runtime-args: without the monitor, a non-empty or tracked scripts/bitbake is left alone" {
+	mkdir -p "$MACKAS_WORK/a/scripts" "$MACKAS_WORK/b/scripts"
+	touch "$MACKAS_WORK/a/oe-init-build-env"
+	git -C "$MACKAS_WORK/a" init -q
+	printf 'x\n' > "$MACKAS_WORK/a/scripts/bitbake"
+	kas_runtime_args >/dev/null
+	[ -s "$MACKAS_WORK/a/scripts/bitbake" ]
+
+	rm -rf "$MACKAS_WORK/a"
+	touch "$MACKAS_WORK/b/oe-init-build-env"
+	git -C "$MACKAS_WORK/b" init -q
+	: > "$MACKAS_WORK/b/scripts/bitbake"
+	git -C "$MACKAS_WORK/b" add scripts/bitbake
+	kas_runtime_args >/dev/null
+	[ -f "$MACKAS_WORK/b/scripts/bitbake" ]
+}
+
+@test "runtime-args: with the monitor on, the placeholder stays as the mount point" {
+	MACKAS_MONITOR=1
+	mkdir -p "$MACKAS_WORK/openembedded-core/scripts"
+	touch "$MACKAS_WORK/openembedded-core/oe-init-build-env"
+	: > "$MACKAS_WORK/openembedded-core/scripts/bitbake"
+	args="$(kas_runtime_args)"
+	printf '%s\n' "$args" | grep -qF -- "/work/openembedded-core/scripts/bitbake:ro"
+	[ -f "$MACKAS_WORK/openembedded-core/scripts/bitbake" ]
+}
+
+@test "runtime-args: MACKAS_MONITOR=1 with a bitbake checkout but no OE-core warns and skips" {
+	MACKAS_MONITOR=1
+	mkdir -p "$MACKAS_WORK/bitbake/bin"
+	touch "$MACKAS_WORK/bitbake/bin/bitbake"
+	args="$(kas_runtime_args 2>"$TESTDIR/stderr.log")"
+	! printf '%s\n' "$args" | grep -q 'mackas-uibridge'
+	grep -qF "no OE-core checkout found yet" "$TESTDIR/stderr.log"
+}
+
+@test "runtime-args: MACKAS_MONITOR=1 with no OE-core checkout yet warns and skips (not silent)" {
 	MACKAS_MONITOR=1
 	# MACKAS_WORK exists (derive_paths created it in spirit, but not on disk
 	# here) -- create it empty, matching "project not cloned yet".
@@ -487,7 +545,7 @@ JSON
 	args="$(kas_runtime_args 2>"$TESTDIR/stderr.log")"
 	! printf '%s\n' "$args" | grep -q 'mackas-uibridge'
 	! printf '%s\n' "$args" | grep -qE -- '(^| )-p '
-	grep -qF "no bitbake checkout found yet" "$TESTDIR/stderr.log"
+	grep -qF "no OE-core checkout found yet" "$TESTDIR/stderr.log"
 }
 
 @test "runtime-args: MACKAS_MONITOR=1 with MACKAS_WORK not existing yet warns and skips (not silent)" {
