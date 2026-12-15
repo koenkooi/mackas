@@ -38,11 +38,11 @@ setup() {
 	# A checkout that cmd_smoketest's three preconditions accept.
 	mkdir -p "$ROOT/bin" "$ROOT/logs" "$PROJ/.git" "$PROJ/kas"
 	touch "$PROJ/kas/macos-local.yml"
-	# A real-looking bitbake, so monitor_runtime_args() (only exercised by
-	# tests that opt in with MACKAS_MONITOR=1) finds a checkout to mount
-	# instead of skipping for "no bitbake found yet" -- harmless for every
-	# other test here, which leaves MACKAS_MONITOR at its default (off).
-	mkdir -p "$PROJ/bin"; touch "$PROJ/bin/bitbake"
+	# A real-looking OE-core, so monitor_runtime_args() (only exercised by
+	# tests that opt in with MACKAS_MONITOR=1) finds somewhere to mount the
+	# shim instead of skipping -- harmless for every other test here, which
+	# leaves MACKAS_MONITOR at its default (off).
+	mkdir -p "$PROJ/scripts"; touch "$PROJ/oe-init-build-env"
 	# run_kas refuses before ever reaching kas-container if the gitconfig it
 	# would forward is missing/incomplete -- matching what a real 'setup' run
 	# leaves behind at $ROOT/gitconfig.

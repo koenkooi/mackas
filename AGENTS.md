@@ -24,10 +24,11 @@ break by accident.
   without mounting it).
 - `mackas-uibridge/` — the live build-progress bridge behind `MACKAS_MONITOR=1`.
   `mackasjson.py` is a bitbake UI module (`bb.ui.mackasjson`) that serves
-  progress as JSON over HTTP; `bitbake` is a wrapper bind-mounted directly over
-  the checkout's own `bin/bitbake` for the lifetime of one container run (a
-  PATH shadow does not work — see the file's own header for why).
-- `tests/` — 54 `*.bats` files + 7 `test_*.py` files.
+  progress as JSON over HTTP; `bitbake` is a shim mounted at OE-core's
+  untracked `scripts/bitbake`, which OE-core puts ahead of bitbake's `bin/` on
+  `PATH`, so every bitbake in the container gets the bridge (see the file's
+  own header).
+- `tests/` — 58 `*.bats` files + 8 `test_*.py` files.
 - `docs/` — architecture, storage, homebrew, testing, mirror-server,
   performance, security, monitor-app.
 - `skills/mackas/SKILL.md` — an operational playbook for *using* mackas to
