@@ -179,6 +179,12 @@ a partial run.
   since a private repo bills macOS runners at a 10x multiplier against the
   account's included-minutes quota. `./run-tests.sh` runs the identical
   hermetic suite locally for free either way.
+- **macOS jobs that never get a runner are rerun automatically.** GitHub
+  sometimes cancels a macOS arm64 job after about 15 minutes in the queue
+  ("not acquired by Runner of type hosted"), with zero steps run. That limit
+  is GitHub's and cannot be raised. `.github/workflows/rerun-unacquired.yml`
+  reruns such jobs, up to 3 times, and only when the attempt has no real
+  failure. It runs from `main` only (a `workflow_run` trigger).
 - **Keep docs current in the same commit that makes them stale.** `docs/` and
   `README.md` are part of the change, not a follow-up.
 - **Versioning:** SemVer-ish, but pre-1.0 (`0.y.z`), so nothing is promised

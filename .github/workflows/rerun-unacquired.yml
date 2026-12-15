@@ -1,0 +1,51 @@
+# Rerun CI jobs that GitHub never gave a runner.
+#
+# Since 2026-11, hosted macOS arm64 jobs are sometimes cancelled after
+# about 15 minutes in the queue with "The job was not acquired by Runner
+# of type hosted even after multiple attempts" and zero steps run. That
+# queue limit is GitHub's, not configurable (timeout-minutes only bounds a
+# job once it has a runner). This reruns only such jobs -- cancelled with
+# no steps -- so a real failure is never retried. Capped at 3 reruns.
+#
+# workflow_run workflows only run from the default branch, so this takes
+# effect once it is on main. It checks out no code.
+
+name: Rerun unacquired jobs
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun jobs cancelled before they got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs="$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .name')"
+          if [ -z "$jobs" ]; then
+            echo "No unacquired jobs in attempt $ATTEMPT."
+            exit 0
+          fi
+          other="$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '[.jobs[] | select(.conclusion == "failure")] | length')"
+          if [ "$other" -gt 0 ]; then
+            echo "Attempt $ATTEMPT also has real failures; not rerunning."
+            exit 0
+          fi
+          echo "Never got a runner, rerunning (attempt $ATTEMPT):"
+          echo "$jobs"
+          gh run rerun "$RUN_ID" --failed -R "$REPO"
