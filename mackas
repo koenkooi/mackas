@@ -2017,7 +2017,7 @@ pinned_projects_referencing_volume() {
 	for f in "$dir"/*.conf; do
 		[ -f "$f" ] || continue
 		name="$(basename "$f" .conf)"
-		if pinned_config_volume_names "$f" "$name" | grep -qxF "$target"; then
+		if grep -qxF "$target" < <(pinned_config_volume_names "$f" "$name"); then
 			printf '%s\n' "$name"
 		fi
 	done
@@ -2721,7 +2721,7 @@ _port_published_by_running_container() {
 	for id in $ids; do
 		[ -n "$id" ] || continue
 		detail="$(container inspect "$id" 2>/dev/null)" || return 0
-		if printf '%s\n' "$detail" | grep -qE "\"hostPort\"[[:space:]]*:[[:space:]]*$port([^0-9]|\$)"; then
+		if grep -qE "\"hostPort\"[[:space:]]*:[[:space:]]*$port([^0-9]|\$)" <<<"$detail"; then
 			return 0
 		fi
 	done
@@ -3006,7 +3006,7 @@ dir_is_case_sensitive() {
 is_time_machine_dest() {
 	local mp="$1"
 	[ -e "$mp/backup_manifest.plist" ] && return 0
-	tmutil destinationinfo 2>/dev/null | grep -qF "Mount Point   : $mp" && return 0
+	grep -qF "Mount Point   : $mp" < <(tmutil destinationinfo 2>/dev/null) && return 0
 	return 1
 }
 
@@ -3022,11 +3022,11 @@ has_safe_directory_star() {
 
 container_running() {
 	container system status >/dev/null 2>&1 || return 1
-	container system status 2>/dev/null | awk '$1=="status" {print $2}' | grep -q '^running$'
+	grep -q '^running$' < <(container system status 2>/dev/null | awk '$1=="status" {print $2}')
 }
 
 image_present() {
-	container image ls 2>/dev/null | awk 'NR>1 {print $1":"$2}' | grep -qxF "$1"
+	grep -qxF "$1" < <(container image ls 2>/dev/null | awk 'NR>1 {print $1":"$2}')
 }
 
 # ensure_container_running -- the same container_running-then-start logic
@@ -3045,7 +3045,7 @@ ensure_container_running() {
 }
 
 volume_exists() {
-	container volume ls 2>/dev/null | awk 'NR>1 {print $1}' | grep -qxF "$1"
+	grep -qxF "$1" < <(container volume ls 2>/dev/null | awk 'NR>1 {print $1}')
 }
 
 # require_runtime_for_volumes -- shared by every volume subcommand that would
@@ -3310,7 +3310,7 @@ delete_volume() {
 inspect_holds_volume() {
 	local detail="$1" name="$2" escaped
 	escaped="$(printf '%s' "$name" | sed 's/[][\.^$*+?(){}|/]/\\&/g')"
-	printf '%s\n' "$detail" | grep -qE "\"name\"[[:space:]]*:[[:space:]]*\"$escaped\""
+	grep -qE "\"name\"[[:space:]]*:[[:space:]]*\"$escaped\"" <<<"$detail"
 }
 
 # volume_in_use NAME -- true if a running container currently has volume NAME
@@ -3557,7 +3557,7 @@ find_gnu_realpath() {
 		case "$c" in ''|/libexec/*) continue ;; esac   # empty brew prefix
 		p="$(command -v "$c" 2>/dev/null || true)"
 		[ -n "$p" ] && [ -x "$p" ] || continue
-		if "$p" --version 2>/dev/null | head -1 | grep -q 'GNU coreutils'; then
+		if grep -q 'GNU coreutils' < <("$p" --version 2>/dev/null | head -1); then
 			printf '%s\n' "$p"
 			return 0
 		fi
@@ -3613,7 +3613,7 @@ check_realpath() {
 			ck_fail "no '$u' on PATH" "this is a base macOS tool; check your PATH"
 			continue
 		fi
-		if "$u" --version 2>/dev/null | head -1 | grep -q 'GNU coreutils'; then
+		if grep -q 'GNU coreutils' < <("$u" --version 2>/dev/null | head -1); then
 			flavour="GNU"
 		else
 			flavour="BSD"
@@ -3631,7 +3631,7 @@ check_realpath() {
 	# the tell-tale that a gnubin PATH shim is active, which is what breaks
 	# stat/cp above.
 	path="$(command -v readlink 2>/dev/null)"
-	if [ -n "$path" ] && readlink --version 2>/dev/null | head -1 | grep -q 'GNU coreutils'; then
+	if [ -n "$path" ] && grep -q 'GNU coreutils' < <(readlink --version 2>/dev/null | head -1); then
 		ck_info "readlink is GNU ($path) -- harmless (mackas uses it flagless), but it means a gnubin PATH shim is active"
 	fi
 }
@@ -3752,7 +3752,7 @@ check_target_volume() {
 		# is what this is actually supposed to do.
 		local fs
 		fs="$(diskutil info "$mp" 2>/dev/null | awk -F': *' '/File System Personality/ {print $2}')" || true
-		if printf '%s' "$fs" | grep -qi 'case-sensitive'; then
+		if grep -qi 'case-sensitive' <<<"$fs"; then
 			ck_warn "cannot probe empirically (nothing writable yet); diskutil reports: $fs" \
 				"re-run '$SCRIPT_CMD check' after 'setup' creates $MACKAS_ROOT to confirm empirically"
 		else
@@ -3998,7 +3998,7 @@ check_network() {
 		fi
 	fi
 
-	if mount | grep -qF " on $MACKAS_NFS_MOUNT "; then
+	if grep -qF " on $MACKAS_NFS_MOUNT " < <(mount); then
 		ck_pass "NFS already mounted at $MACKAS_NFS_MOUNT"
 	else
 		ck_info "NFS not mounted yet. macOS needs sudo and (almost always) -o resvport:"
@@ -6516,7 +6516,7 @@ cmd_setup() {
 	info "  source $MACKAS_ENV_SH"
 	info "  $SCRIPT_CMD check     # confirm the shim now wins on PATH"
 	info "  $SCRIPT_CMD smoketest # parse-only, then the small-target ladder"
-	if [ "$MACKAS_USE_NFS_MIRRORS" = "1" ] && ! mount | grep -qF " on $MACKAS_NFS_MOUNT "; then
+	if [ "$MACKAS_USE_NFS_MIRRORS" = "1" ] && ! grep -qF " on $MACKAS_NFS_MOUNT " < <(mount); then
 		info ""
 		info "  NFS mirrors are enabled but not mounted. Run:"
 		info "    sudo mkdir -p $(printf '%q' "$MACKAS_NFS_MOUNT")"
@@ -6686,8 +6686,8 @@ adopt_check_ownership() {
 	# $NF alone silently truncates to the last WORD, never matching the
 	# `mount` line below and defeating this whole fast path.
 	mountpoint="$(volume_mount_point "$root")"
-	if [ -n "$mountpoint" ] && mount 2>/dev/null | grep -qF " on $mountpoint (" \
-		&& mount 2>/dev/null | grep -F " on $mountpoint (" | grep -q 'noowners'; then
+	if [ -n "$mountpoint" ] && grep -qF " on $mountpoint (" < <(mount 2>/dev/null) \
+		&& grep -q 'noowners' < <(mount 2>/dev/null | grep -F " on $mountpoint ("); then
 		return 0
 	fi
 
@@ -8994,7 +8994,7 @@ retrieve_repair_symlinks() {
 	local rel tgt repaired=0
 	while IFS="$(printf '\t')" read -r rel tgt; do
 		[ -n "$rel" ] || continue
-		printf '%s\n' "$dst_symlinks" | grep -qxF "$(printf '%s\t%s' "$rel" "$tgt")" && continue
+		grep -qxF "$(printf '%s\t%s' "$rel" "$tgt")" <<<"$dst_symlinks" && continue
 		rm -rf "${dest:?}/${destsub:?}/${rel:?}"
 		mkdir -p "$(dirname "$dest/$destsub/$rel")"
 		ln -s "$tgt" "$dest/$destsub/$rel"
@@ -9114,7 +9114,7 @@ fetch_volume_subdir() {
 	fi
 	probe="$(container run --rm -u 0:0 -v "$vol:$mount" "$KAS_IMAGE" \
 		sh -c "$probe_cmd")" || rc=$?
-	if [ "$rc" -eq 0 ] && ! printf '%s\n' "$probe" | grep -q '^MACKAS-SCAN-OK$'; then
+	if [ "$rc" -eq 0 ] && ! grep -q '^MACKAS-SCAN-OK$' <<<"$probe"; then
 		rc=11
 	fi
 	if [ "$rc" -eq 1 ]; then
@@ -11265,7 +11265,7 @@ status_running_builds() {
 	for id in $ids; do
 		[ -n "$id" ] || continue
 		detail="$(container inspect "$id" 2>/dev/null)" || continue
-		printf '%s\n' "$detail" | grep -qE '"mackas\.monitor\.bridge"[[:space:]]*:[[:space:]]*"1"' || continue
+		grep -qE '"mackas\.monitor\.bridge"[[:space:]]*:[[:space:]]*"1"' <<<"$detail" || continue
 		found=1
 		project="$(printf '%s\n' "$detail" |
 			sed -n 's/.*"mackas\.monitor\.project"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)"
@@ -12051,7 +12051,7 @@ clean_tmp_deploy() {
 		for var in TMPDIR DEPLOY_DIR; do
 			p="$(printf '%s\n' "$mcvars" | sed -n "s/^$var=//p" | head -1)"
 			refuse_unsafe_guest_path "$p" "mc:$mc $var"
-			if [ "$p" = "$tmpdir" ] || [ "$p" = "$deploydir" ] || printf '%s\n' "$extras" | sed 's/^[^|]*|//' | grep -qxF -- "$p"; then
+			if [ "$p" = "$tmpdir" ] || [ "$p" = "$deploydir" ] || grep -qxF -- "$p" < <(printf '%s\n' "$extras" | sed 's/^[^|]*|//'); then
 				continue
 			fi
 			extras="${extras:+$extras$nl}mc:$mc:$var|$p"
@@ -12074,13 +12074,13 @@ clean_tmp_deploy() {
 	done <<< "$extras"
 	present="$(container run --rm -u 0:0 -v "$MACKAS_VOL_TMP:/build" "$KAS_IMAGE" \
 		sh -c "[ -d $(printf '%q' "$tmpdir") ] && echo TMPDIR; [ -d $(printf '%q' "$deploydir") ] && echo DEPLOY_DIR;$probe_extra exit 0" 2>/dev/null)" || present=""
-	if printf '%s\n' "$present" | grep -qxF TMPDIR; then have_tmpdir="yes"; else have_tmpdir="no"; fi
-	if printf '%s\n' "$present" | grep -qxF DEPLOY_DIR; then have_deploydir="yes"; else have_deploydir="no"; fi
+	if grep -qxF TMPDIR <<<"$present"; then have_tmpdir="yes"; else have_tmpdir="no"; fi
+	if grep -qxF DEPLOY_DIR <<<"$present"; then have_deploydir="yes"; else have_deploydir="no"; fi
 	n=0
 	while IFS= read -r line; do
 		[ -n "$line" ] || continue
 		n=$((n + 1))
-		if printf '%s\n' "$present" | grep -qxF "MC$n"; then
+		if grep -qxF "MC$n" <<<"$present"; then
 			extras_present="${extras_present:+$extras_present$nl}$line"
 		else
 			extras_absent="${extras_absent:+$extras_absent$nl}$line"
@@ -13439,12 +13439,12 @@ volume_fsck_one() {
 	# only, since whether Apple container faithfully propagates a guest
 	# exit status is unverified). Same output-parsing shape sstate_prune()
 	# already uses.
-	if printf '%s\n' "$out" | grep -qF 'MACKAS-FSCK: clean'; then
+	if grep -qF 'MACKAS-FSCK: clean' <<<"$out"; then
 		run rm -rf "${work:?}"
 		did "'$name' is clean -- no repair needed"
 		return 0
 	fi
-	if printf '%s\n' "$out" | grep -qF 'MACKAS-FSCK: error'; then
+	if grep -qF 'MACKAS-FSCK: error' <<<"$out"; then
 		run rm -rf "${work:?}"
 		err "could not check '$name' -- e2fsck never ran (see above)."
 		info "  '$name' was not touched. Try MACKAS_FSCK_IMAGE=<image with e2fsprogs> if this is a network problem."
@@ -13457,14 +13457,14 @@ volume_fsck_one() {
 		warn "  to have the repair pass replay it first and say what is really wrong."
 		return 1
 	fi
-	if printf '%s\n' "$out" | grep -qF 'MACKAS-FSCK: unrepairable'; then
+	if grep -qF 'MACKAS-FSCK: unrepairable' <<<"$out"; then
 		err "e2fsck could not bring a copy of '$name' to a clean state."
 		info "  '$name' itself was NOT modified. The attempted repair is at:"
 		info "    $work/volume.img"
 		info "  Remove it when you are done with it: rm -rf $(quote_cmd "$work")"
 		return 1
 	fi
-	if ! printf '%s\n' "$out" | grep -qF 'MACKAS-FSCK: repaired'; then
+	if ! grep -qF 'MACKAS-FSCK: repaired' <<<"$out"; then
 		run rm -rf "${work:?}"
 		err "e2fsck produced no result mackas understands (rc=$st) -- '$name' was not touched"
 		return 1
@@ -13592,7 +13592,7 @@ find_orphaned_volume_images() {
 		[ -f "$dir/entity.json" ] || continue
 		base="$(basename "$dir")"
 		# Still a live volume? Then it is not an orphan, wherever it lives.
-		printf '%s\n' "$known" | grep -qxF "$base" && continue
+		grep -qxF "$base" <<<"$known" && continue
 		# The runtime's own directory for that name -- if the image is there,
 		# or a symlink still points at it, something still refers to it.
 		real="$(volume_real_dir "$base")"
@@ -13655,7 +13655,7 @@ volume_recover() {
 			# Spotlight found nothing. Is the likely disk even indexed?
 			local disk="$MACKAS_ROOT"
 			if command -v mdutil >/dev/null 2>&1 && \
-			   mdutil -s "$disk" 2>/dev/null | grep -qi "disabled"; then
+			   grep -qi "disabled" < <(mdutil -s "$disk" 2>/dev/null); then
 				warn "  Spotlight indexing is off for $disk, so it cannot search there."
 				info "  Re-point by hand once you know the path:"
 				info "    ln -s <the-dir-holding-volume.img> $(printf '%q' "$link")"
@@ -13738,7 +13738,7 @@ workspace_image_recover() {
 
 	if [ "$count" -eq 0 ]; then
 		local disk; disk="$(dirname "$MACKAS_WORKSPACE_IMAGE")"
-		if command -v mdutil >/dev/null 2>&1 && mdutil -s "$disk" 2>/dev/null | grep -qi "disabled"; then
+		if command -v mdutil >/dev/null 2>&1 && grep -qi "disabled" < <(mdutil -s "$disk" 2>/dev/null); then
 			warn "  Spotlight indexing is off for $disk, so it cannot search there."
 		else
 			warn "  Spotlight found no file named '$base' anywhere it indexes."
