@@ -146,6 +146,17 @@ CONF
 	[ ! -f "$HOME/.mackas.conf" ]
 }
 
+@test "set: MACKAS_GUEST_PSI accepts 0 and 1, refuses anything else" {
+	run "$MACKAS" set MACKAS_GUEST_PSI yes
+	[ "$status" -ne 0 ]
+	printf '%s\n' "$output" | grep -qF 'is not 0 or 1'
+	[ ! -f "$HOME/.mackas.conf" ]
+
+	run "$MACKAS" set MACKAS_GUEST_PSI 0
+	[ "$status" -eq 0 ]
+	conf | grep -qF "MACKAS_GUEST_PSI='0'"
+}
+
 @test "set: refuses a malformed MACKAS_VOLUME_SIZE_TMP" {
 	run "$MACKAS" set MACKAS_VOLUME_SIZE_TMP big
 	[ "$status" -ne 0 ]

@@ -286,6 +286,24 @@ load helpers
 	assert_arg "42g"
 }
 
+@test "--kernel-arg psi=1 (separate form) keeps its value and still finds the IMAGE" {
+	# #129: without --kernel-arg in known_value_flags, psi=1 is read as the
+	# IMAGE, and every later docker-only flag reaches container untranslated.
+	run_shim run --kernel-arg psi=1 --log-driver=none --privileged alpine true
+	[ "$status" -eq 0 ]
+	want=$(printf 'run\n--kernel-arg\npsi=1\nalpine\ntrue\n')
+	got=$(mock_argv)
+	[ "$got" = "$want" ]
+}
+
+@test "--kernel-arg=psi=1 (combined form) passes through as one token" {
+	run_shim run --kernel-arg=psi=1 alpine true
+	[ "$status" -eq 0 ]
+	want=$(printf 'run\n--kernel-arg=psi=1\nalpine\ntrue\n')
+	got=$(mock_argv)
+	[ "$got" = "$want" ]
+}
+
 @test "an unrecognized flag is passed through opaquely" {
 	run_shim run --some-future-flag alpine true
 	[ "$status" -eq 0 ]

@@ -239,6 +239,35 @@ teardown() {
 	! printf '%s\n' "$args" | grep -qE -- '(^| )-p '
 }
 
+@test "runtime-args: boots the guest with psi=1 by default (#129)" {
+	[ "$MACKAS_GUEST_PSI" = "1" ]
+	container_version() { echo 1.6.1; }
+	args="$(kas_runtime_args)"
+	printf '%s\n' "$args" | grep -qE -- '(^| )--kernel-arg psi=1( |$)'
+}
+
+@test "runtime-args: a container without --kernel-arg gets no psi=1, so builds still run (#129)" {
+	container_version() { echo 1.1.0; }
+	args="$(kas_runtime_args)"
+	printf '%s\n' "$args" | grep -qF -- '-c 6 -m 12g'
+	if printf '%s\n' "$args" | grep -qF -- '--kernel-arg'; then false; fi
+}
+
+@test "runtime-args: an unknown container version gets no psi=1 (#129)" {
+	container_version() { :; }
+	args="$(kas_runtime_args)"
+	printf '%s\n' "$args" | grep -qF -- '-c 6 -m 12g'
+	if printf '%s\n' "$args" | grep -qF -- '--kernel-arg'; then false; fi
+}
+
+@test "runtime-args: MACKAS_GUEST_PSI=0 leaves out --kernel-arg" {
+	MACKAS_GUEST_PSI=0
+	container_version() { echo 1.6.1; }
+	args="$(kas_runtime_args)"
+	printf '%s\n' "$args" | grep -qF -- '-c 6 -m 12g'
+	if printf '%s\n' "$args" | grep -qF -- '--kernel-arg'; then false; fi
+}
+
 @test "runtime-args: MACKAS_MONITOR=1 mounts the shim at OE-core's scripts/bitbake" {
 	MACKAS_MONITOR=1
 	mkdir -p "$MACKAS_WORK/openembedded-core/scripts"
