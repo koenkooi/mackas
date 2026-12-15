@@ -39,7 +39,7 @@ SCRIPT_CMD="$0"
 # sourced as a library (MACKAS_LIB_ONLY=1), which never reaches those hints.
 SCRIPT_SUBCOMMAND=""
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
-SCRIPT_VERSION="0.1.4"
+SCRIPT_VERSION="0.2.0"
 
 # kas-container release we pin to, and its expected sha256.
 KAS_CONTAINER_VERSION="5.5"
