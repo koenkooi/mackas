@@ -172,8 +172,8 @@ refute_klog() {
 	printf '%s\n' "$output" | grep -qF -- 'GITCONFIG_FILE='
 	printf '%s\n' "$output" | grep -qF -- 'kas-container.real'
 	printf '%s\n' "$output" | grep -qF -- 'lock kas/macos-local.yml'
-	# lock never runs bitbake -- BB_NUMBER_THREADS/PARALLEL_MAKE would be a lie.
-	! printf '%s\n' "$output" | grep -qF -- 'BB_NUMBER_THREADS'
+	# Never a thread count, only the blanked form (#161).
+	if printf '%s\n' "$output" | grep -qE -- 'BB_NUMBER_THREADS=[^ ]|PARALLEL_MAKE=[^ ]'; then false; fi
 }
 
 @test "lock --help prints usage and does nothing" {
@@ -249,8 +249,8 @@ refute_klog() {
 	printf '%s\n' "$output" | grep -qF -- 'kas-container.real'
 	printf '%s\n' "$output" | grep -qF -- 'dump --skip repos_checkout --skip repos_apply_patches --resolve-env --resolve-local --resolve-refs kas/macos-local.yml'
 	printf '%s\n' "$output" | grep -qF -- 'writing resolved config to:'
-	# dump never runs bitbake -- BB_NUMBER_THREADS/PARALLEL_MAKE would be a lie.
-	! printf '%s\n' "$output" | grep -qF -- 'BB_NUMBER_THREADS'
+	# Never a thread count, only the blanked form (#161).
+	if printf '%s\n' "$output" | grep -qE -- 'BB_NUMBER_THREADS=[^ ]|PARALLEL_MAKE=[^ ]'; then false; fi
 }
 
 @test "dump --help prints usage and does nothing" {

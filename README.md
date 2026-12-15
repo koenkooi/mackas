@@ -67,7 +67,7 @@ source ~/oe/env.sh          # setup generates this and prints the real path
 `setup` generates `env.sh` and prints its path. Source it in every shell you
 build from — the later commands assume you have. It puts the `docker` shim
 ahead of `/usr/local/bin` on `PATH` and exports the `KAS_*` variables
-kas-container reads, plus `BB_NUMBER_THREADS`/`PARALLEL_MAKE`. It
+kas-container reads. It
 deliberately does **not** export `KAS_BUILD_DIR`, `DL_DIR` or `SSTATE_DIR` —
 those would make kas bind-mount an APFS directory over the ext4 volumes
 ([why](docs/architecture.md#how-they-get-mounted-and-why-kas_build_dir-must-stay-unset)).
@@ -417,10 +417,18 @@ sourced `env-<name>.sh` was generated for — a sibling project's — derives
 nothing, deliberately, the same fail-closed rule as the sibling-layer case
 above.
 
+`macos-local.yml` leaves `BB_NUMBER_THREADS` and `PARALLEL_MAKE` at the
+OE-core defaults, which inside the VM equal `MACKAS_CPUS`. It sets
+`do_compile[number_threads]` to one per 3 vCPUs and per 6 GiB, whichever
+allows fewer, and `BB_PRESSURE_MAX_MEMORY = 15000` (needs `MACKAS_GUEST_PSI`).
+Both use `?=` and are evaluated in the VM, so they follow `MACKAS_CPUS`/
+`MACKAS_MEMORY` without a setup run. Override in a kas file listed after
+`macos-local.yml`, e.g. `PARALLEL_MAKE:pn-nodejs = "-j 8"`.
+
 `kas-container` here is a **shell function**, not the program on your
 `PATH`. `env.sh` defines it to do the two things only code running in *your*
 shell can do: append the generated tuning fragment `:kas/macos-local.yml`
-(parallelism, `BB_DISKMON_DIRS`, `BB_HASHSERVE_DB_DIR`, mirrors) onto the
+(compile cap, memory pressure, `BB_DISKMON_DIRS`, `BB_HASHSERVE_DB_DIR`, mirrors) onto the
 file list, and derive
 `MACKAS_PROJECT_DIR`/`MACKAS_KAS_CONFIG` from that list — exported into the
 shell, never written to a config file, never overriding a value you set —
@@ -614,7 +622,7 @@ volume-relocation symlink already belongs to a different live project,
 | `tools/` | Host-side helpers, stdlib Python: `mackas-buildstats-analyze` (`buildstats analyze`), `mackas-buildhistory-analyze` (`buildhistory analyze`), `mackas-overhead` (per-rung host CPU/RSS sampler), `mackas-monitor` (the `mackas monitor` poller), `mackas-ext4-dirty-bit` (the superblock dirty-bit probe `check` runs). |
 | `tests/`, `run-tests.sh`, `Makefile` | bats test suite and its entry points (`./run-tests.sh` or `make test`). See [testing.md](docs/testing.md). |
 | `COPYING` | GPLv3. |
-| `$MACKAS_BASE/env.sh` | **Generated**, not shipped: the environment to `source` before building — shim on `PATH`, `KAS_*`, `BB_NUMBER_THREADS`/`PARALLEL_MAKE`, the `kas-container` wrapper function. Defaults to `~/oe/env.sh`; `env-NAME.sh` once a project is selected. |
+| `$MACKAS_BASE/env.sh` | **Generated**, not shipped: the environment to `source` before building — shim on `PATH`, `KAS_*`, the `kas-container` wrapper function. Defaults to `~/oe/env.sh`; `env-NAME.sh` once a project is selected. |
 | `$MACKAS_BASE/gitconfig` | **Generated**: forwarded as `GITCONFIG_FILE` so git can operate on `/repo` despite the virtiofs ownership quirk ([architecture.md](docs/architecture.md#git-dubious-ownership--the-blocker)). Never written over a `GITCONFIG_FILE` you already export. |
 
 ## Configuration
