@@ -518,6 +518,8 @@ to change the default. So `-c`/`-m` are passed on every run via
 
 Quirk: `nproc` inside the container reports one more than the `-c` value.
 
+`--runtime-args` also carries `--kernel-arg psi=1` (`MACKAS_GUEST_PSI=1`, the default, and only on `container` 1.2.0 or newer; older or unknown versions get nothing, so builds never fail over it), which `bin/docker` forwards to `container run` and the guest appends to its kernel command line. Apple's guest kernel has `CONFIG_PSI_DEFAULT_DISABLED=y`, so without it `/proc/pressure` is absent and bitbake ignores `BB_PRESSURE_MAX_*` ([#129](https://github.com/koenkooi/mackas/issues/129)). It is per container, so nothing changes host-wide. `check`'s boot probe passes the same argument and reports whether the guest has `/proc/pressure/memory`.
+
 ## Case sensitivity
 
 macOS formats APFS case-insensitive (case-preserving) by default, and

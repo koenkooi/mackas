@@ -79,6 +79,9 @@ MACKAS_KAS_ENGINE="docker"
 CONTAINER_MIN_VERSION="1.0.0"
 CONTAINER_TESTED_VERSION="1.1.0"
 
+# First release known to have `container run --kernel-arg` (MACKAS_GUEST_PSI).
+CONTAINER_KERNEL_ARG_VERSION="1.2.0"
+
 # Apple `container` requires macOS 26 (Tahoe) or newer on Apple silicon.
 MACOS_MIN_MAJOR=26
 
@@ -152,6 +155,7 @@ MACKAS_WORKSPACE_SIZE
 MACKAS_MONITOR
 MACKAS_MONITOR_PORT
 MACKAS_MONITOR_NOTIFY
+MACKAS_GUEST_PSI
 MACKAS_BUILDSTATS_ACCUMULATE
 MACKAS_SOCKET_SWEEP
 MACKAS_FSCK_IMAGE
@@ -589,6 +593,13 @@ validate_settings() {
 				"set MACKAS_MONITOR_PORT to a whole port number (no spaces) in $(config_hint)"
 			;;
 	esac
+	case "$MACKAS_GUEST_PSI" in
+		0|1) ;;
+		*)
+			die "MACKAS_GUEST_PSI='$MACKAS_GUEST_PSI' is not 0 or 1" \
+				"set MACKAS_GUEST_PSI to 0 or 1 in $(config_hint)"
+			;;
+	esac
 	validate_volume_names
 	# MACKAS_VOLUME_SIZE_* goes straight into `container volume create -s` and
 	# the resize/budgeting math (size_to_gb/size_to_bytes) -- pin it to what
@@ -915,6 +926,11 @@ set_defaults() {
 	# working. terminal-notifier carries its own bundle identity and is
 	# preferred automatically when installed.
 	MACKAS_MONITOR_NOTIFY=0
+
+	# Boot the build container with psi=1. Apple's guest kernel has
+	# CONFIG_PSI_DEFAULT_DISABLED=y, so without it /proc/pressure is absent
+	# and bitbake's BB_PRESSURE_MAX_* do nothing (#129).
+	MACKAS_GUEST_PSI=1
 
 	# buildstats.bbclass opens build_stats in APPEND mode and never clears a
 	# BUILDNAME dir itself (mkdir -p, not a truncate) -- a project whose
@@ -2838,6 +2854,11 @@ kas_runtime_args() {
 	# so a string with the same name trips SC2178/SC2128 as a false positive.
 	local rt_str="-c $MACKAS_CPUS -m $MACKAS_MEMORY"
 
+	# Appended to the guest kernel cmdline; turns on /proc/pressure (#129).
+	# Only on a container that has --kernel-arg: an older one would reject
+	# the whole run, so there PSI just stays off.
+	guest_psi_enabled && rt_str="$rt_str --kernel-arg psi=1"
+
 	rt_str="$rt_str -v $MACKAS_VOL_TMP:/build -e KAS_BUILD_DIR=/build"
 	rt_str="$rt_str -v $MACKAS_VOL_DL:/downloads -e DL_DIR=/downloads"
 	rt_str="$rt_str -v $MACKAS_VOL_SSTATE:/sstate -e SSTATE_DIR=/sstate"
@@ -2918,6 +2939,16 @@ version_ge() {
 container_version() {
 	container --version 2>/dev/null | head -1 \
 		| sed -n 's/.*[Vv]ersion \([0-9][0-9.]*\).*/\1/p' | head -1
+}
+
+# guest_psi_enabled -- true when builds should boot with --kernel-arg psi=1:
+# MACKAS_GUEST_PSI=1 and the installed container is new enough to accept it.
+# An unknown version counts as too old, so a build never fails over PSI.
+guest_psi_enabled() {
+	local v
+	[ "$MACKAS_GUEST_PSI" = "1" ] || return 1
+	v="$(container_version)"
+	[ -n "$v" ] && version_ge "$v" "$CONTAINER_KERNEL_ARG_VERSION"
 }
 
 # size_to_bytes SIZE -- SIZE ("1T", "500G", "800M", or a bare number meaning
@@ -3525,16 +3556,54 @@ check_container_runtime() {
 	# pulled. Apple's `container run` auto-FETCHES a missing image (~1GB), and
 	# `check` promises to change nothing, so probing with an absent image would
 	# silently download the whole kas image on a fresh machine.
+	#
+	# The same boot reports whether the guest has /proc/pressure, booted with
+	# the kernel args builds get (MACKAS_GUEST_PSI).
+	# A container too old for --kernel-arg would reject it, and the probe's
+	# failure would then read as a kernel problem: probe without it and skip
+	# the PSI rung instead.
+	local probe_psi="$MACKAS_GUEST_PSI"
+	if [ "$MACKAS_GUEST_PSI" = "1" ] && ! guest_psi_enabled; then
+		ck_info "guest /proc/pressure off: container ${cver:-(unknown version)} has no --kernel-arg; builds are unaffected, 'brew upgrade container' ($CONTAINER_KERNEL_ARG_VERSION+) enables it"
+		probe_psi=skip
+	fi
+	local probe_argv=(run --rm) probe_out=""
+	[ "$probe_psi" = "1" ] && probe_argv+=(--kernel-arg psi=1)
 	if ! image_present "$KAS_IMAGE"; then
 		ck_info "kernel not probed: $KAS_IMAGE not pulled yet (see check 8)"
 		ck_info "if 'container run' later fails to boot: container system kernel set --recommended --force"
 	elif container system status >/dev/null 2>&1 && \
-	     container run --rm "$KAS_IMAGE" true >/dev/null 2>&1; then
+	     probe_out="$(container "${probe_argv[@]}" "$KAS_IMAGE" sh -c \
+		'if [ -r /proc/pressure/memory ]; then echo MACKAS-PSI: yes; else echo MACKAS-PSI: no; fi' 2>/dev/null)"; then
 		ck_pass "container kernel is usable (test container booted)"
+		[ "$probe_psi" = "skip" ] || check_guest_psi "$probe_out"
 	else
 		ck_warn "could not boot a test container with $KAS_IMAGE" \
 			"container system kernel set --recommended --force"
 	fi
+}
+
+# check_guest_psi PROBE_OUTPUT -- the /proc/pressure rung, from the
+# "MACKAS-PSI: yes|no" marker line check_container_runtime()'s boot probe
+# prints. Never fatal: without PSI bitbake only loses BB_PRESSURE_MAX_*.
+check_guest_psi() {
+	local psi
+	psi="$(awk '$0 == "MACKAS-PSI: yes" || $0 == "MACKAS-PSI: no" { v = $2 } END { print v }' <<<"$1")"
+	case "$psi/$MACKAS_GUEST_PSI" in
+		yes/*)
+			ck_pass "guest has /proc/pressure (BB_PRESSURE_MAX_* can work)"
+			;;
+		no/1)
+			ck_warn "guest booted with psi=1 but has no /proc/pressure; BB_PRESSURE_MAX_* will do nothing" \
+				"see issue #129's fallback (a kernel without CONFIG_PSI_DEFAULT_DISABLED)"
+			;;
+		no/*)
+			ck_info "guest has no /proc/pressure (MACKAS_GUEST_PSI=0); BB_PRESSURE_MAX_* will do nothing"
+			;;
+		*)
+			ck_warn "could not tell whether the guest has /proc/pressure (no MACKAS-PSI marker from the probe)"
+			;;
+	esac
 }
 
 # realpath_forms_ok BIN -- BIN handles every form kas-container and env.sh's

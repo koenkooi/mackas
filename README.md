@@ -827,6 +827,7 @@ The settings a new user actually needs:
 | `MACKAS_KAS_CONFIG` | *(empty)* | kas files to compose (checkout-relative). `macos-local.yml` is appended. |
 | `MACKAS_SMOKETEST_TARGETS` | *(empty)* | Space-separated smoketest build targets after the parse rung. Empty: one build rung with no `--target`. |
 | `MACKAS_MONITOR` | `0` | Opt builds into the live progress bridge ([above](#watching-a-build-live)). |
+| `MACKAS_GUEST_PSI` | `1` | Boot build containers with `--kernel-arg psi=1`, so `/proc/pressure` exists in the guest and bitbake's `BB_PRESSURE_MAX_*` work. Only passed on `container` 1.2.0 or newer, the first with `--kernel-arg`; older ones build as before, without PSI. |
 | `MACKAS_WORKSPACE_IMAGE` | *(empty)* | The workspace image mounted at `work/`, once one exists. Written by `setup`, not by you: it is the record that gets `work/` reattached after a reboot. |
 
 `MACKAS_PROJECT_SELECT` is deliberately **absent** from that table and from
@@ -920,6 +921,7 @@ The design decisions, the negative results, and the reasons behind both:
   via `mackas shell`, or serve them with `mackas-mirrord`.
 - The kernel may need `container system kernel set --recommended --force`
   once after install. `check` probes this by booting a throwaway container.
+- Apple's guest kernel has PSI compiled in but off by default (`CONFIG_PSI_DEFAULT_DISABLED=y`), so `/proc/pressure` only exists when the guest boots with `psi=1`. mackas passes `--kernel-arg psi=1` on every build (`MACKAS_GUEST_PSI`), and `check` reports whether its probe container got `/proc/pressure`.
 - **A kas-container installed by other means can still win on `PATH`.**
   `env.sh`'s shell function is only one of the ways `kas-container` gets
   found; `$MACKAS_BIN/kas-container` (the generated protection wrapper

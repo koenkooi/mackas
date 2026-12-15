@@ -635,7 +635,7 @@ mackas_check() {
 @test "check: does not boot-probe (auto-pull) a missing image (A3)" {
 	MOCK_NO_IMAGE=1 mackas_check
 	# The boot probe would fetch the image; with it absent, it must be skipped.
-	refute_call "[run] [--rm] [ghcr.io/siemens/kas/kas:5.5] [true]"
+	refute_call "[run] [--rm]"
 	printf '%s\n' "$output" | grep -qi 'kernel not probed'
 }
 
@@ -643,7 +643,9 @@ mackas_check() {
 	# The gate must not suppress the probe when the image is there -- that is
 	# the case it exists to check.
 	mackas_check
-	assert_call "[run] [--rm] [ghcr.io/siemens/kas/kas:5.5] [true]"
+	# The mock reports container 1.1.0, older than --kernel-arg, so the probe
+	# boots without it (check_guest_psi.bats covers the newer case).
+	assert_call "[run] [--rm] [ghcr.io/siemens/kas/kas:5.5] [sh] [-c]"
 }
 
 # ---------------------------------------------------------------------------

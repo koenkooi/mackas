@@ -77,10 +77,11 @@
 #         -e/--env, --env-file, -u/--user, -w/--workdir/--cwd, --name,
 #         --entrypoint, --cap-add/--cap-drop, --ulimit, -c/--cpus,
 #         -m/--memory, --platform, --tmpfs, --mount, --read-only,
-#         --shm-size, --network <non-host>, -v/--volume (INCLUDING the
-#         :ro / :rw suffix -- verified empirically that Apple `container`
-#         honors `-v host:container:ro` and `-v host:container:rw` exactly
-#         like Docker, so no rewriting is needed there).
+#         --shm-size, --network <non-host>, --kernel-arg, -v/--volume
+#         (INCLUDING the :ro / :rw suffix -- verified empirically that
+#         Apple `container` honors `-v host:container:ro` and
+#         `-v host:container:rw` exactly like Docker, so no rewriting is
+#         needed there).
 #
 #       - Any other unrecognized `--flag` is passed through opaquely
 #         (best effort). If it takes a separate value token, add it to
@@ -165,7 +166,7 @@ case "$subcmd" in
             -a --arch --cidfile --dns --dns-domain --dns-option --dns-search
             -k --kernel -l --label --network -p --publish --publish-socket
             --runtime --scheme --progress --max-concurrent-downloads
-            --init-image --os
+            --init-image --os --kernel-arg
         )
 
         contains() {
