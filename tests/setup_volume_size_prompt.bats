@@ -164,3 +164,70 @@ EOF
 	printf '%s\n' "$body" | grep -qF 'volume_already_provisioned "$MACKAS_VOL_DL"'
 	printf '%s\n' "$body" | grep -qF 'volume_already_provisioned "$MACKAS_VOL_SSTATE"'
 }
+
+# ---------------------------------------------------------------------------
+# start_runtime_for_prompts() -- #163: after a reboot the daemon is down, so
+# without this every size prompt fires for volumes that already exist.
+# ---------------------------------------------------------------------------
+
+# write_startable_container EXISTING_VOLUME -- down until "system start",
+# which flips it up; logs each start.
+write_startable_container() {
+	local existing="$1"
+	cat > "$FAKE_CONTAINER" <<EOF
+#!/usr/bin/env bash
+case "\$1 \$2" in
+	"system status")
+		[ -f "$TESTDIR/up" ] || exit 1
+		echo "status running"; exit 0 ;;
+	"system start")
+		echo start >> "$TESTDIR/starts"; touch "$TESTDIR/up"; exit 0 ;;
+	"volume ls")
+		[ -f "$TESTDIR/up" ] || exit 0
+		echo "NAME TYPE DRIVER OPTIONS"
+		echo "$existing  named  local  size=1T"
+		exit 0 ;;
+esac
+exit 0
+EOF
+	chmod +x "$FAKE_CONTAINER"
+}
+
+@test "start_runtime_for_prompts: starts a stopped daemon, so an existing volume is seen (#163)" {
+	write_startable_container "oe-build-dl"
+	if volume_already_provisioned "oe-build-dl"; then false; fi
+	start_runtime_for_prompts >/dev/null
+	volume_already_provisioned "oe-build-dl"
+	[ "$(wc -l < "$TESTDIR/starts")" -eq 1 ]
+}
+
+@test "start_runtime_for_prompts: a running daemon is left alone" {
+	write_startable_container "oe-build-dl"
+	touch "$TESTDIR/up"
+	start_runtime_for_prompts >/dev/null
+	[ ! -e "$TESTDIR/starts" ]
+}
+
+@test "start_runtime_for_prompts: --dry-run starts nothing" {
+	write_startable_container "oe-build-dl"
+	DRY_RUN=1
+	start_runtime_for_prompts >/dev/null
+	[ ! -e "$TESTDIR/starts" ]
+	if volume_already_provisioned "oe-build-dl"; then false; fi
+}
+
+@test "start_runtime_for_prompts: a failed start is not fatal" {
+	printf '#!/bin/sh\nexit 1\n' > "$FAKE_CONTAINER"
+	chmod +x "$FAKE_CONTAINER"
+	# Direct call: mackas's own run() shadows bats' run here.
+	start_runtime_for_prompts >/dev/null
+}
+
+@test "prompt_setup_settings: starts the daemon before the first volume check (source-grep)" {
+	local body start check
+	body="$(awk '/^prompt_setup_settings\(\) \{/,/^}/' "$MACKAS")"
+	start="$(grep -nF 'start_runtime_for_prompts' <<<"$body" | head -1 | cut -d: -f1)"
+	check="$(grep -nF 'volume_already_provisioned' <<<"$body" | head -1 | cut -d: -f1)"
+	[ -n "$start" ] && [ -n "$check" ]
+	[ "$start" -lt "$check" ]
+}
