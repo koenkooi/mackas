@@ -156,6 +156,7 @@ MACKAS_MONITOR
 MACKAS_MONITOR_PORT
 MACKAS_MONITOR_NOTIFY
 MACKAS_GUEST_PSI
+MACKAS_PRSERV
 MACKAS_BUILDSTATS_ACCUMULATE
 MACKAS_SOCKET_SWEEP
 MACKAS_FSCK_IMAGE
@@ -600,6 +601,13 @@ validate_settings() {
 				"set MACKAS_GUEST_PSI to 0 or 1 in $(config_hint)"
 			;;
 	esac
+	case "$MACKAS_PRSERV" in
+		0|1) ;;
+		*)
+			die "MACKAS_PRSERV='$MACKAS_PRSERV' is not 0 or 1" \
+				"set MACKAS_PRSERV to 0 or 1 in $(config_hint)"
+			;;
+	esac
 	validate_volume_names
 	# MACKAS_VOLUME_SIZE_* goes straight into `container volume create -s` and
 	# the resize/budgeting math (size_to_gb/size_to_bytes) -- pin it to what
@@ -931,6 +939,10 @@ set_defaults() {
 	# CONFIG_PSI_DEFAULT_DISABLED=y, so without it /proc/pressure is absent
 	# and bitbake's BB_PRESSURE_MAX_* do nothing (#129).
 	MACKAS_GUEST_PSI=1
+
+	# Opt-in local PR server (#168). Off by default: it changes package
+	# versions (AUTOINC and PRAUTO).
+	MACKAS_PRSERV=0
 
 	# buildstats.bbclass opens build_stats in APPEND mode and never clears a
 	# BUILDNAME dir itself (mkdir -p, not a truncate) -- a project whose
@@ -6243,6 +6255,13 @@ FRAG
 	local mirrors_block=""
 	[ -n "$mirrors" ] && mirrors_block="$(printf '  macos-mirrors: |\n%s\n' "$mirrors")"
 
+	# PR server autostarted per bitbake run, its database on the sstate
+	# volume so no clean that keeps sstate resets the counters (#168). One
+	# subdirectory per TMPDIR volume, which is never shared, so two projects
+	# pointed at one sstate volume still keep one PR database each.
+	local prserv_block=""
+	[ "$MACKAS_PRSERV" = "1" ] && prserv_block="$(printf '  macos-prserv: |\n    PRSERV_HOST = "localhost:0"\n    PERSISTENT_DIR = "${SSTATE_DIR}/persistent/%s"\n' "$MACKAS_VOL_TMP")"
+
 	# NOTE FOR FUTURE EDITS: bash's unquoted-heredoc lexer (this one included,
 	# 3.2 and later alike) tracks single-quote (') balance across the WHOLE
 	# heredoc body even though the body is otherwise literal text -- an ODD
@@ -6306,6 +6325,7 @@ $diskmon_dirs
     # here, in local.conf, keeps it inside the /sstate volume instead -- no
     # env var, no bind mount, no virtiofs.
     BB_HASHSERVE_DB_DIR = "\${SSTATE_DIR}"
+$prserv_block
 $mirrors_block
 EOF
 )"

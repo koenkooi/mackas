@@ -828,6 +828,7 @@ The settings a new user actually needs:
 | `MACKAS_SMOKETEST_TARGETS` | *(empty)* | Space-separated smoketest build targets after the parse rung. Empty: one build rung with no `--target`. |
 | `MACKAS_MONITOR` | `0` | Opt builds into the live progress bridge ([above](#watching-a-build-live)). |
 | `MACKAS_GUEST_PSI` | `1` | Boot build containers with `--kernel-arg psi=1`, so `/proc/pressure` exists in the guest and bitbake's `BB_PRESSURE_MAX_*` work. Only passed on `container` 1.2.0 or newer, the first with `--kernel-arg`; older ones build as before, without PSI. |
+| `MACKAS_PRSERV` | `0` | `1` adds `PRSERV_HOST = "localhost:0"` to `macos-local.yml`, with the PR database in `${SSTATE_DIR}/persistent/<tmp volume>`, so git packages get increasing `+git<N>` versions that survive `mackas clean`. Changes package versions: `PKGR` gains `.<PRAUTO>` unless the distro sets `EXTENDPRAUTO = ""`. Seed or move it with `bitbake-prserv-tool export`/`import`. Rerun `setup` after changing it. |
 | `MACKAS_WORKSPACE_IMAGE` | *(empty)* | The workspace image mounted at `work/`, once one exists. Written by `setup`, not by you: it is the record that gets `work/` reattached after a reboot. |
 
 `MACKAS_PROJECT_SELECT` is deliberately **absent** from that table and from

@@ -1805,6 +1805,23 @@ write_gitconfig() {
 	fi
 }
 
+@test "fragment: MACKAS_PRSERV=0 (the default) sets no PR server (#168)" {
+	setup_kas_fragment >/dev/null
+	out="$(cat "$MACKAS_KAS_FRAGMENT_SRC")"
+	if printf '%s\n' "$out" | grep -qE 'PRSERV_HOST|PERSISTENT_DIR|macos-prserv'; then false; fi
+}
+
+@test "fragment: MACKAS_PRSERV=1 autostarts a PR server with its database on the sstate volume (#168)" {
+	MACKAS_PRSERV=1
+	setup_kas_fragment >/dev/null
+	out="$(cat "$MACKAS_KAS_FRAGMENT_SRC")"
+	printf '%s\n' "$out" | grep -qxF '  macos-prserv: |'
+	printf '%s\n' "$out" | grep -qxF '    PRSERV_HOST = "localhost:0"'
+	printf '%s\n' "$out" | grep -qxF "    PERSISTENT_DIR = \"\${SSTATE_DIR}/persistent/$MACKAS_VOL_TMP\""
+	# It must sit inside local_conf_header, after the hashserve block.
+	awk '/^local_conf_header:/{f=1} f&&/macos-prserv:/{ok=1} END{exit !ok}' "$MACKAS_KAS_FRAGMENT_SRC"
+}
+
 @test "fragment: compile cap and memory pressure, derived in the VM, no fixed thread counts (#161)" {
 	MACKAS_CPUS=6
 	setup_kas_fragment >/dev/null

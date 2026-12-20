@@ -424,6 +424,13 @@
 # /proc/pressure. Applies live to hand-typed kas-container calls too.
 #MACKAS_GUEST_PSI=1
 
+# Local PR server (default 0). With 1, the kas fragment sets
+# PRSERV_HOST = "localhost:0" and keeps its database on the sstate volume,
+# so git packages get increasing +git<N> versions that survive
+# `mackas clean`. Changes package versions (PKGR gains .<PRAUTO> unless the
+# distro sets EXTENDPRAUTO = ""). Rewritten by `mackas setup`.
+#MACKAS_PRSERV=0
+
 
 # Live bitbake progress bridge (OPTIONAL, opt-in). With MACKAS_MONITOR=1 a build
 # publishes its progress as JSON over HTTP from inside its own container, and
