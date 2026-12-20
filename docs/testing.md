@@ -170,7 +170,7 @@ seams that make it work:
 The table is the highlights, not the whole suite; the remaining hermetic
 files (`adopt`, `case_sensitivity`, `check_discard_support`, `lock_dump`,
 `multi_project_compat`, `project_add`, `project_volume_names`, `purefns`,
-`require_root`, `set_get_unset` (including `MACKAS_GUEST_PSI` accepting only 0/1), `setup_e2e`, `shared_volume_refusal`,
+`require_root`, `set_get_unset` (including `MACKAS_GUEST_PSI` and `MACKAS_PRSERV` accepting only 0/1), `setup_e2e`, `shared_volume_refusal`,
 `smoketest_example_project`, `smoketest_ladder`, `sstate`, `sstate_push`,
 `volume_mgmt`,
 `workspace_attach`) follow the same patterns, and each file's own header says
